@@ -1,0 +1,929 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QR Kit: make and scan QR codes</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --ink: #16181d;
+      --yellow: #ffc629;
+      --bg: #eceef1;
+      --panel: #ffffff;
+      --text: #16181d;
+      --muted: #5a606b;
+      --line: #cdd1d8;
+      --danger: #b3261e;
+      --focus: #1d4ed8;
+      --solid: var(--ink);
+      --on-solid: #ffffff;
+      --radius: 6px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #121418;
+        --panel: #1d2026;
+        --text: #eceef1;
+        --muted: #a3a9b5;
+        --line: #3b404a;
+        --danger: #ff9c94;
+        --focus: #8ab4ff;
+        --solid: var(--yellow);
+        --on-solid: var(--ink);
+      }
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    button, input, select, textarea { font: inherit; color: inherit; }
+    :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+    .shell {
+      width: min(1120px, calc(100% - 40px));
+      margin: 0 auto;
+      padding: 28px 0 56px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    h1 { margin: 0; font-size: 28px; line-height: 1.2; font-weight: 800; letter-spacing: -0.02em; }
+    h2 { margin: 0; font-size: 18px; }
+
+    nav { display: flex; padding: 4px; border-radius: 10px; background: var(--panel); }
+
+    nav a {
+      display: grid;
+      place-items: center;
+      min-width: 112px;
+      min-height: 44px;
+      border-radius: var(--radius);
+      color: var(--muted);
+      font-weight: 600;
+      text-decoration: none;
+    }
+
+    nav a:hover { color: var(--text); }
+    nav a[aria-current] { background: var(--solid); color: var(--on-solid); }
+
+    .row { display: flex; flex-wrap: wrap; gap: 8px; }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 8px 16px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--panel);
+      color: var(--text);
+      font-weight: 600;
+      text-decoration: none;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .btn:hover { border-color: currentColor; }
+    .btn:disabled { opacity: 0.45; cursor: default; border-color: var(--line); }
+    .btn.primary { border-color: var(--solid); background: var(--solid); color: var(--on-solid); }
+
+    #file { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; pointer-events: none; }
+    #file:focus-visible + label { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+    .bench {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      min-height: 540px;
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .dragging .bench { outline: 4px dashed var(--focus); outline-offset: 4px; }
+
+    .write { display: flex; flex-direction: column; gap: 20px; padding: 24px; background: var(--panel); }
+
+    .kinds { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; padding: 0; border: 0; }
+    .kinds label { position: relative; padding: 8px 0; color: var(--muted); font-weight: 600; cursor: pointer; }
+    .kinds input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+    .kinds label:has(:checked) { color: var(--text); box-shadow: inset 0 -3px var(--yellow); }
+    .kinds label:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+    #text {
+      flex: 1;
+      width: 100%;
+      min-height: 180px;
+      padding: 0;
+      border: 0;
+      background: none;
+      font-size: 22px;
+      line-height: 1.45;
+      overflow-wrap: anywhere;
+      resize: none;
+    }
+
+    #text:focus { outline: none; }
+    .write:has(#text:focus-visible) { box-shadow: inset 0 0 0 3px var(--focus); }
+    #text::placeholder { color: var(--muted); opacity: 1; }
+
+    .fields { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-content: start; }
+    .fields label { display: grid; gap: 4px; font-size: 14px; font-weight: 600; }
+    .fields .wide { grid-column: 1 / -1; }
+
+    .fields input:not([type="checkbox"]), .fields select {
+      width: 100%;
+      min-height: 44px;
+      padding: 8px 12px;
+      border: 1px solid var(--muted);
+      border-radius: var(--radius);
+      background: var(--panel);
+      font-size: 16px;
+      font-weight: 400;
+    }
+
+    .fields .check { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+    .check input { width: 20px; height: 20px; margin: 0; }
+
+    .note { margin: 0; color: var(--muted); }
+    .note.err { color: var(--danger); }
+    .code .note { color: var(--ink); font-weight: 600; text-align: center; }
+
+    .result { flex: 1; font-size: 22px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .result.empty { font-size: 18px; }
+
+    .code {
+      --focus: var(--ink);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 24px;
+      padding: 32px 24px;
+      background: var(--yellow);
+      color: var(--ink);
+    }
+
+    .stage { position: relative; width: min(100%, 380px); aspect-ratio: 1; }
+    .stage svg, .stage video, .stage img { display: block; width: 100%; height: 100%; }
+    .stage img { object-fit: contain; background: #fff; border-radius: var(--radius); }
+    .stage video { object-fit: cover; background: #000; border-radius: var(--radius); }
+    #codeView svg { border-radius: var(--radius); }
+
+    #outlines { position: absolute; inset: 0; pointer-events: none; }
+    #outlines g { pointer-events: all; cursor: pointer; }
+    #outlines polygon { fill: transparent; stroke: var(--yellow); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+    #outlines .halo { stroke: var(--ink); stroke-width: 4; }
+    #outlines circle { fill: var(--yellow); stroke: var(--ink); stroke-width: 0.4; }
+    #outlines text { fill: var(--ink); font-size: 4.2px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+
+    #outlines .picked circle { fill: var(--ink); }
+    #outlines .picked text { fill: #fff; }
+
+    #choices { display: grid; gap: 8px; width: 100%; max-width: 380px; }
+    #choices .btn { display: block; width: 100%; overflow: hidden; text-align: left; text-overflow: ellipsis; }
+    #choices .btn[aria-pressed="true"] { background: var(--ink); color: #fff; }
+
+    .blank { position: relative; height: 100%; display: grid; place-items: center; }
+    .blank svg { position: absolute; inset: 0; }
+    .blank p { max-width: 16ch; margin: 0; text-align: center; font-size: 18px; font-weight: 600; }
+
+    .code .row { justify-content: center; }
+    .code .btn { border-color: var(--ink); background: transparent; color: var(--ink); }
+    .code .btn:hover { background: rgb(22 24 29 / 0.1); }
+    .code .btn.primary, .code .btn.primary:hover { background: var(--ink); color: #fff; }
+
+    .past { margin-top: 40px; }
+    .past-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; }
+    .past-head p { margin: 0; color: var(--muted); font-size: 14px; }
+    .history { margin: 12px 0 0; padding: 0; list-style: none; }
+
+    .history button {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 4px 24px;
+      width: 100%;
+      min-height: 48px;
+      align-items: center;
+      padding: 8px 0;
+      border: 0;
+      border-top: 1px solid var(--line);
+      background: none;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .history button:hover .entry { text-decoration: underline; }
+    .entry { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .time { color: var(--muted); font-size: 14px; }
+    .empty { color: var(--muted); }
+
+    #canvas { display: none; }
+
+    @media (max-width: 767px) {
+      .shell { width: calc(100% - 24px); padding-top: 16px; }
+      header { margin-bottom: 16px; }
+      nav a { min-width: 84px; }
+      .btn { padding: 8px 10px; font-size: 15px; }
+      .result { font-size: 20px; }
+      .bench { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+      .write { padding: 16px; }
+      #text { min-height: 128px; font-size: 20px; }
+      .code { padding: 24px 16px; }
+      .stage { width: min(100%, 320px); }
+      .history button { grid-template-columns: minmax(0, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <h1>QR Kit</h1>
+      <nav aria-label="Tools">
+        <a href="#scan">Scan</a>
+        <a href="#create">Create</a>
+      </nav>
+    </header>
+
+    <main>
+      <div class="bench" id="scanView">
+        <section class="code" aria-label="Scan a QR code">
+          <div class="stage" id="stage">
+            <div class="blank" id="scanBlank">
+              <svg viewBox="0 0 29 29" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <path d="M1 8V1h7M21 1h7v7M28 21v7h-7M8 28H1v-7"/>
+              </svg>
+              <p>Use your camera, or drop a picture of a QR code here</p>
+            </div>
+            <img id="crop" alt="The scanned picture" hidden>
+            <video id="video" playsinline muted hidden></video>
+            <svg id="outlines" viewBox="0 0 100 100" aria-hidden="true"></svg>
+          </div>
+          <p class="note" role="status" hidden></p>
+          <div id="choices" role="group" aria-label="Codes found" hidden></div>
+          <div class="row">
+            <button class="btn primary" id="cameraButton" type="button">Scan with camera</button>
+            <input id="file" type="file" accept="image/*">
+            <label class="btn" for="file">Open image</label>
+            <button class="btn" id="pasteButton" type="button">Paste image</button>
+          </div>
+        </section>
+
+        <section class="write" aria-labelledby="resultTitle">
+          <h2 id="resultTitle">Result</h2>
+          <div class="result empty" id="result" aria-live="polite">The text or link inside the code shows up here.</div>
+          <div class="row" id="resultActions" hidden>
+            <a class="btn primary" id="openResult" href="#" target="_blank" rel="noopener">Open link</a>
+            <button class="btn" id="copyResult" type="button">Copy text</button>
+            <button class="btn" id="editResult" type="button">Edit as new code</button>
+          </div>
+        </section>
+      </div>
+
+      <div class="bench" id="createView" hidden>
+        <form class="write" id="form" aria-label="Content">
+          <fieldset class="kinds" aria-label="Type of content">
+            <label><input type="radio" name="kind" value="text" checked>Text or link</label>
+            <label><input type="radio" name="kind" value="wifi">Wi-Fi</label>
+            <label><input type="radio" name="kind" value="contact">Contact</label>
+          </fieldset>
+
+          <textarea id="text" aria-label="Text or link" spellcheck="false" autocapitalize="off" placeholder="Type or paste a link, a note, or any other text"></textarea>
+
+          <div class="fields" id="wifi" hidden>
+            <label class="wide">Network name<input name="ssid" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+            <label>Password<input name="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+            <label>Security
+              <select name="security">
+                <option value="WPA">WPA, WPA2 or WPA3</option>
+                <option value="WEP">WEP</option>
+                <option value="nopass">No password</option>
+              </select>
+            </label>
+            <label class="wide check"><input type="checkbox" name="concealed">Hidden network</label>
+          </div>
+
+          <div class="fields" id="contact" hidden>
+            <label>First name<input name="first" autocomplete="off"></label>
+            <label>Last name<input name="last" autocomplete="off"></label>
+            <label class="wide">Phone<input name="phone" type="tel" autocomplete="off"></label>
+            <label class="wide">Email<input name="email" inputmode="email" autocapitalize="off" autocomplete="off"></label>
+            <label class="wide">Company<input name="company" autocomplete="off"></label>
+          </div>
+
+          <p class="note" role="status" hidden></p>
+
+          <div class="row">
+            <button class="btn" id="clearText" type="button" disabled>Clear</button>
+          </div>
+        </form>
+
+        <section class="code" aria-label="Your QR code">
+          <div class="stage">
+            <div class="blank" id="blank">
+              <svg viewBox="0 0 29 29" fill="none" stroke="currentColor" aria-hidden="true">
+                <path d="M.5.5h6v6h-6zM22.5.5h6v6h-6zM.5 22.5h6v6h-6z"/>
+                <path fill="currentColor" stroke="none" d="M2 2h3v3h-3zM24 2h3v3h-3zM2 24h3v3h-3z"/>
+              </svg>
+              <p id="blankText"></p>
+            </div>
+            <div id="codeView" role="img" aria-label="QR code for the current content" hidden></div>
+          </div>
+          <div class="row" id="saveActions" hidden>
+            <button class="btn primary" id="png" type="button">Download PNG</button>
+            <button class="btn" id="svg" type="button">Download SVG</button>
+            <button class="btn" id="copyImage" type="button">Copy image</button>
+          </div>
+        </section>
+      </div>
+
+      <section class="past" aria-labelledby="historyTitle">
+        <div class="past-head">
+          <div>
+            <h2 id="historyTitle"></h2>
+            <p>Kept only in this browser.</p>
+          </div>
+          <button class="btn" id="clear" type="button">Clear history</button>
+        </div>
+        <ul id="history" class="history"></ul>
+      </section>
+    </main>
+  </div>
+
+  <canvas id="canvas"></canvas>
+  <script>
+/* lean-qr 2.7.4, MIT License, Copyright (c) 2021-2025 David Evans, from https://cdn.jsdelivr.net/npm/lean-qr@2.7.4/index.mjs with the export statement replaced by a return */
+const leanQR = (() => {
+const t=[.2,3/8,5/9,2/3],o=(o,e)=>r=>{const n=4*o+r-4,s="*-04-39?2$%%$%%'$%''%'''%')(%'))%(++'(++'(+.'+-.',/3',33)-/5)-43).36)058*18<+37<+4:<,4:E,5<A-7>C/8@F/:EH/<EK0=FM1?IP2@KS3BNV4DPY5FS\\6HV_6IXb7K[e8N^i9Pam;Rdp<Tgt".charCodeAt(n)-35,f=n>8?s:1,c=e/f|0,i=e%f,l=f-i,a=n>8?c*t[r]+(o>5)&-2:s,_=c-a;return{t:l*_+i*_+i,o:[[l,_],[i,_+1]],i:a}},e={min:0,L:0,M:1,Q:2,H:3,max:3},r=t=>new Uint8Array(t),n=t=>{const o=new Error(`lean-qr error ${t}`);throw o.code=t,o},s=t=>"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:".indexOf(t),f=t=>t.charCodeAt(0),c=(...t)=>(o,e)=>t.forEach(t=>t(o,e)),i=t=>o=>{o.eci!==t&&(o.push(7,4),t<128?o.push(t,8):t<16384?o.push(32768|t,16):o.push(12582912|t,24),o.eci=t)},l=t=>(o,e)=>{o.push(4,4),o.push(t.length,8+8*(e>9)),t.forEach(t=>o.push(t,8))},a=(t,o,e,r,n=(t,o)=>e(t.length,o),s=(r?o=>c(i(r),t(o)):t))=>(s.test=o,s.l=e,s.est=n,s.eci=r&&[r],s),_=a(t=>(o,e)=>{o.push(1,4),o.push(t.length,10+2*(e>26)+2*(e>9));let r=0;for(;r<t.length-2;r+=3)o.push(+t.slice(r,r+3),10);r<t.length-1?o.push(+t.slice(r),7):r<t.length&&o.push(+t[r],4)},t=>/[0-9]/.test(t),(t,o)=>14+2*(o>26)+2*(o>9)+10*t/3),u=a(t=>(o,e)=>{o.push(2,4),o.push(t.length,9+2*(e>26)+2*(e>9));let r=0;for(;r<t.length-1;r+=2)o.push(45*s(t[r])+s(t[r+1]),11);r<t.length&&o.push(s(t[r]),6)},t=>s(t)>=0,(t,o)=>13+2*(o>26)+2*(o>9)+5.5*t),d=a(t=>l([...t].map(f)),t=>f(t)<128,(t,o)=>12+8*(o>9)+8*t);d._=!0,d.u=!0;const p=a(d,t=>f(t)<256,d.l,3);p._=!0;const m=new TextEncoder,h=a(t=>l(m.encode(t)),()=>1,0,26,(t,o)=>12+8*(o>9)+8*m.encode(t).length);h._=!0;let w=()=>{const t=new Map,o=new TextDecoder("sjis"),e=r(2);for(let r=0;r<7973;++r)e[0]=r/192+129+64*(r>5951),e[1]=r%192+64,t.set(o.decode(e),r);return t.delete("\ufffd"),w=()=>t,t};const y=a(t=>(o,e)=>{o.push(8,4),o.push(t.length,8+2*(e>26)+2*(e>9));for(const e of t)o.push(w().get(e),13)},t=>w().has(t),(t,o)=>12+2*(o>26)+2*(o>9)+13*t);y._=!0;const g=[_,u,d,p,y,h],b={auto:(t,{modes:o=g}={})=>(e,r)=>{const s=o.map((o,e)=>{const n=new Map,s=(t,o)=>(n.has(t)||n.set(t,o(t,r)),n.get(t));return{m:o,h:1<<e,C:o.est("",r),S:o.l?(t,e)=>s(e-t,o.l):(e,r)=>s(t.slice(e,r),o.est)}});let f=[{v:0}],c=0,i=0,l=-1;for(const o of[...t,""]){let t=0;if(o)for(const e of s)e.m.test(o)&&(t|=e.h);if(!o||t!==l){if(-1!==l){const t=new Set(f.map(t=>t.D)),o=[];for(const{m:e,C:r,S:n,h:a}of s)if(l&a){const s=n(c,i);for(const l of e.eci??t)if(!e.u||!l){let t;for(const o of f)if(o.D===l||e.eci){const f=o.m===e&&o.D===l,a=f?o.V:o,_=e._&&f?o.v+s-r:a.v+12*(a.D!==l)+(f?n(f?o.$:c,i):s);(!t||_<t.v)&&(t={$:f?o.$:c,V:a,m:e,D:l,A:i,v:_})}t&&o.push(t)}}f=o}l=t,c=i}i+=o.length}f.length||n(5);const a=[];for(let o=f.reduce((t,o)=>o.v<t.v?o:t);o.m;o=o.V)a.push(o.m(t.slice(o.$,o.A)));a.reverse().forEach(t=>t(e,r))},multi:c,eci:i,bytes:l,numeric:_,alphaNumeric:u,ascii:d,iso8859_1:p,shift_jis:y,utf8:h},C=()=>({F:r(2956),I:0,push(t,o){for(let e=o,r=8-(7&this.I);e>0;e-=r,r=8)this.F[this.I>>3]|=t<<r>>e,this.I+=e<r?e:r}}),x=(t,o=t*t,e=r(o))=>({size:t,K:e,get:(o,r)=>o>=0&&o<t&&!!(1&e[r*t+o]),toString({on:o="##",off:e="  ",lf:r="\n",pad:n=4,padX:s=n,padY:f=n}={}){let c="";for(let n=-f;n<t+f;++n){for(let r=-s;r<t+s;++r)c+=this.get(r,n)?o:e;c+=r}return c},toImageData(o,{on:e=[0,0,0],off:r=[0,0,0,0],pad:n=4,padX:s=n,padY:f=n}={}){const c=t+2*s,i=t+2*f,l=o.createImageData(c,i),a=new Uint32Array(l.data.buffer);l.data.set([...e,255]);const _=a[0];l.data.set([...r,255]);const u=a[0];for(let t=0;t<i;++t)for(let o=0;o<c;++o)a[t*c+o]=this.get(o-s,t-f)?_:u;return l},toCanvas(t,o){const e=t.getContext("2d"),r=this.toImageData(e,o);t.width=r.width,t.height=r.height,e.putImageData(r,0,0)},toDataURL({type:t="image/png",scale:o=1,...e}={}){const r=document.createElement("canvas"),n=r.getContext("2d"),s=this.toImageData(n,e);return r.width=s.width*o,r.height=s.height*o,n.putImageData(s,0,0),n.imageSmoothingEnabled=!1,n.globalCompositeOperation="copy",n.drawImage(r,0,0,s.width,s.height,0,0,r.width,r.height),r.toDataURL(t,1)}}),z=[(t,o)=>1&(t^o),(t,o)=>1&o,t=>t%3,(t,o)=>(t+o)%3,(t,o)=>1&(t/3^o>>1),(t,o)=>(t&o&1)+t*o%3,(t,o)=>(t&o)+t*o%3&1,(t,o)=>(t^o)+t*o%3&1],E=r(511);for(let t=0,o=1;t<255;o=2*o^285*(o>127))E[E[o+255]=t++]=o;const M=t=>E[t%255],S=t=>E[t+255],v=(t,o)=>{const e=r(t.length+o.length-1);for(let r=0;r<t.length;++r)for(let n=0;n<o.length;++n)e[r+n]^=M(t[r]+o[n]);return e.map(S)},D=(t,o)=>{const e=r(t.length+o.length-1);e.set(t,0);for(let r=0;r<t.length;++r)if(e[r]){const t=S(e[r]);for(let n=0;n<o.length;++n)e[r+n]^=M(o[n]+t)}return e.slice(t.length)},L=[[0],[0,0]];for(let t=1;t<30;++t)L.push(v(L[t],[0,t]));const V=(t,o)=>{const e=[[],[]];let n=0,s=0;for(const[r,f]of o.o)for(let c=0;c<r;++c,n+=f){const r=t.slice(n,n+f);e[0].push(r),e[1].push(D(r,L[o.i])),s+=f+o.i}const f=r(s);s=0;for(const t of e)for(let o=0,e=-1;e<s;++o){e=s;for(const e of t)o<e.length&&(f[s++]=e[o])}return f},$=(t,o,e)=>{let r=t<<=e;for(let t=134217728;t>>=1;)r&t&&(r^=o*(t>>e));return r|t},A=({size:t,K:o},e)=>{const r=(e,r,n,s)=>{for(;n-- >0;e+=t)o.fill(s,e,e+r)},n=(o,e,n)=>{for(let s=0;s++<3;n-=2)r(e*t+o-(n>>1)*(t+1),n,n,2|s)},s=2*((t-13)/(1+(e/7|0))/2+.75|0);if(e>1)for(let o=t-7;o>8;o-=s){for(let t=o;t>8;t-=s)n(o,t,5);o<t-7&&n(o,6,5)}if(e>6)for(let r=$(e,7973,12),n=1;n<7;++n)for(let e=12;e-- >9;r>>=1)o[n*t-e]=2|1&r;r(7,2,9,2),r(t-8,8,9,2);for(let e=0;e<t;++e)o[6*t+e]=3^1&e;n(3,3,7),n(t-4,3,7);for(let e=0;e<t;++e)for(let r=e;r<t;++r)o[r*t+e]=o[e*t+r];o[(t-8)*t+8]=3},F=({size:t,K:o})=>{const e=[];for(let r=t-2,n=t,s=-1;r>=0;r-=2){for(5===r&&(r=4);n+=s,-1!==n&&n!==t;){const s=n*t+r;o[s+1]||e.push(s+1),o[s]||e.push(s)}s*=-1}return e},H=({K:t},o,e)=>o.forEach((o,r)=>t[o]=e[r>>3]>>(7&~r)&1),I=({size:t,K:o},e,r,n)=>{for(let r=0;r<t;++r)for(let n=0;n<t;++n){const s=r*t+n;o[s]^=!(e(n,r)||2&o[s])}let s=21522^$((1^n)<<3|r,1335,10);for(let e=0;e++<8;s>>=1)o[(e-(e<7))*t+8]=1&s,o[9*t-e]=1&s;for(let e=8;--e,s;s>>=1)o[8*t+e-(e<7)]=1&s,o[(t-e)*t+8]=1&s},K=({size:t,K:o},e=0,r=0)=>{for(let n=0;n<t;++n){for(let s=0;s<2;++s)for(let f,c=0,i=0,l=2;c<t;++c){const a=1&o[s?n*t+c:c*t+n];r+=a,i=(i>>1|2098176)&(3047517^a-1),2049&i&&(e+=40),a^l&&(f=0),l=a,e+=5===++f?3:f>5}if(n)for(let r=t+n,s=5*o[n-1]^o[n];r<t*t;r+=t){const t=5*o[r-1]^o[r];e+=3*!(1&(s|t)|4&(s^t)),s=t}}return e+10*(10*Math.abs(r/(t*t)-1)|0)},N=[],P=(t=n(1),{minCorrectionLevel:e=0,maxCorrectionLevel:r=3,minVersion:s=1,maxVersion:f=40,mask:c,trailer:i=60433,...l}={})=>{r<e&&n(3),f<s&&n(2),"string"==typeof t&&(t=b.auto(t,l));for(let n=s,l=0;n<=f;++n){let s=N[n];s||(N[n]=s=x(4*n+17),A(s,n),s.p=F(s));const f=o(n,s.p.length>>3);if(8*f(e).t<l)continue;const a=C();t(a,n),l=a.I;for(let t=r;t>=e;--t){const o=f(t);if(8*o.t<l)continue;for(a.I=l+11&-8;a.I<8*o.t;)a.push(i,16);const e=x(s.size,s.K);return H(e,s.p,V(a.F,o)),(z[c]?[z[c]]:z).map((o,r)=>{const n=x(e.size,e.K);return I(n,o,c??r,t),n.s=z[c]?0:K(n),n}).reduce((t,o)=>o.s<t.s?o:t)}}n(4)};P.with=(...t)=>(o,e)=>P(o,{modes:[...g,...t],...e});
+return { generate: P, mode: b };
+})();
+  </script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const { generate, mode } = leanQR;
+    const file = $('file');
+    const form = $('form');
+    const fields = form.elements;
+    const textInput = $('text');
+    const views = { scan: $('scanView'), create: $('createView') };
+    const result = $('result');
+    const cropImage = $('crop');
+    const codeView = $('codeView');
+    const video = $('video');
+    const openResult = $('openResult');
+    const cameraButton = $('cameraButton');
+    const historyList = $('history');
+    const canvas = $('canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const storageKey = 'qr-reader-history';
+    const quietZone = 4;
+    // Latin-1 and Shift-JIS segments are left out because many readers misdecode them; UTF-8 covers the same text.
+    const modes = [mode.numeric, mode.alphaNumeric, mode.ascii, mode.utf8];
+    let currentView = 'scan';
+    let scannedText = '';
+    let currentText = '';
+    let currentCode = null;
+    let stream = null;
+    let cameraFrame = 0;
+    const outlines = $('outlines');
+    const choices = $('choices');
+    const settleMs = 600;
+    // iOS Safari refuses canvases above 4096 x 4096 pixels.
+    const maxImageSide = 4096;
+    const found = new Map();
+    let foundAt = 0;
+    let zoomPass = false;
+    let scanId = 0;
+    let reader = null;
+    let detector = null;
+    window.BarcodeDetector?.getSupportedFormats().then((formats) => {
+      if (formats.includes('qr_code')) detector = new BarcodeDetector({ formats: ['qr_code'] });
+    });
+
+    const readHistory = () => {
+      try { return JSON.parse(localStorage.getItem(storageKey) || '[]'); }
+      catch { return []; }
+    };
+    const writeHistory = (items) => localStorage.setItem(storageKey, JSON.stringify(items.slice(0, 20)));
+    const isUrl = (text) => { try { return ['http:', 'https:'].includes(new URL(text).protocol); } catch { return false; } };
+
+    function say(message, isError = false) {
+      const note = views[currentView].querySelector('.note');
+      note.textContent = message;
+      note.classList.toggle('err', isError);
+      note.hidden = !message;
+    }
+
+    function showView() {
+      currentView = location.hash === '#create' ? 'create' : 'scan';
+      for (const [name, view] of Object.entries(views)) view.hidden = name !== currentView;
+      for (const link of document.querySelectorAll('nav a')) {
+        if (link.hash === `#${currentView}`) link.setAttribute('aria-current', 'page');
+        else link.removeAttribute('aria-current');
+      }
+      if (stream) {
+        stopCamera();
+        views.scan.querySelector('.note').hidden = true;
+      }
+      renderHistory();
+    }
+
+    function openView(name) {
+      location.hash = name;
+      showView();
+    }
+
+    function wifiText() {
+      const escape = (value) => value.replace(/[\\;,:"]/g, '\\$&');
+      if (!fields.ssid.value) return '';
+      const security = fields.security.value;
+      const password = security === 'nopass' ? '' : `P:${escape(fields.password.value)};`;
+      return `WIFI:T:${security};S:${escape(fields.ssid.value)};${password}${fields.concealed.checked ? 'H:true;' : ''};`;
+    }
+
+    function contactText() {
+      const [first, last, phone, email, company] = ['first', 'last', 'phone', 'email', 'company']
+        .map((name) => fields[name].value.trim().replace(/[\\;,]/g, '\\$&'));
+      const fullName = [first, last].filter(Boolean).join(' ') || company || phone || email;
+      if (!fullName) return '';
+      return [
+        'BEGIN:VCARD',
+        'VERSION:3.0',
+        `N:${last};${first};;;`,
+        `FN:${fullName}`,
+        company && `ORG:${company}`,
+        phone && `TEL:${phone}`,
+        email && `EMAIL:${email}`,
+        'END:VCARD',
+      ].filter(Boolean).join('\r\n');
+    }
+
+    const kinds = {
+      text: { panel: textInput, read: () => textInput.value, prompt: 'Your code appears here as you type' },
+      wifi: { panel: $('wifi'), read: wifiText, prompt: 'Add a network name to get a code' },
+      contact: { panel: $('contact'), read: contactText, prompt: 'Fill in any field to get a code' },
+    };
+
+    function encode(text) {
+      if (!text) return null;
+      try {
+        return generate(text, { modes });
+      } catch {
+        return null;
+      }
+    }
+
+    function codeSvg(code) {
+      let path = '';
+      for (let y = 0; y < code.size; y++) {
+        for (let x = 0; x < code.size; x++) {
+          const start = x;
+          while (code.get(x, y)) x++;
+          if (x > start) path += `M${start} ${y}h${x - start}v1h${start - x}z`;
+        }
+      }
+      const side = code.size + quietZone * 2;
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-quietZone} ${-quietZone} ${side} ${side}" shape-rendering="crispEdges"><path fill="#fff" d="M${-quietZone} ${-quietZone}h${side}v${side}h${-side}z"/><path d="${path}"/></svg>`;
+    }
+
+    function codePng() {
+      const scale = Math.ceil(1024 / (currentCode.size + quietZone * 2));
+      return fetch(currentCode.toDataURL({ scale, pad: quietZone, off: [255, 255, 255, 255] })).then((response) => response.blob());
+    }
+
+    function showStage() {
+      video.hidden = !stream;
+      cropImage.hidden = Boolean(stream) || !cropImage.hasAttribute('src');
+      $('scanBlank').hidden = Boolean(stream) || !cropImage.hidden;
+    }
+
+    function update() {
+      const kind = kinds[fields.kind.value];
+      for (const { panel } of Object.values(kinds)) panel.hidden = panel !== kind.panel;
+      currentText = kind.read();
+      currentCode = encode(currentText);
+      const tooLong = Boolean(currentText) && !currentCode;
+      say(tooLong ? 'Too long for one QR code. Shorten it to about 2,900 characters, or fewer if it is not plain English text.' : '', tooLong);
+      codeView.innerHTML = currentCode ? codeSvg(currentCode) : '';
+      $('blankText').textContent = tooLong ? 'Too long for one code' : kind.prompt;
+      $('clearText').disabled = !currentText;
+      codeView.hidden = !currentCode;
+      $('blank').hidden = Boolean(currentCode);
+      $('saveActions').hidden = !currentCode;
+    }
+
+    function setText(text) {
+      fields.kind.value = 'text';
+      textInput.value = text;
+      update();
+    }
+
+    function save(text, made = false) {
+      const items = readHistory().filter((item) => item.text !== text || Boolean(item.made) !== made);
+      items.unshift({ text, time: new Date().toLocaleString(), made });
+      writeHistory(items);
+      renderHistory();
+    }
+
+    function setResult(text) {
+      scannedText = text;
+      result.textContent = text || 'The text or link inside the code shows up here.';
+      result.classList.toggle('empty', !text);
+      $('resultActions').hidden = !text;
+      openResult.hidden = !isUrl(text);
+      if (!openResult.hidden) openResult.href = text;
+    }
+
+    function showResult(text, imageUrl) {
+      setResult(text);
+      cropImage.src = imageUrl;
+      stopCamera();
+      say('');
+    }
+
+    function renderHistory() {
+      const showMade = currentView === 'create';
+      const items = readHistory().filter((item) => Boolean(item.made) === showMade);
+      $('historyTitle').textContent = showMade ? 'Saved codes' : 'Recent scans';
+      historyList.innerHTML = '';
+      $('clear').hidden = !items.length;
+      if (!items.length) {
+        historyList.innerHTML = `<li class="empty">${showMade ? 'Codes you download or copy are listed here.' : 'Codes you scan are listed here.'}</li>`;
+        return;
+      }
+      for (const item of items) {
+        const li = document.createElement('li');
+        const button = document.createElement('button');
+        const entry = document.createElement('span');
+        const time = document.createElement('span');
+        button.type = 'button';
+        button.onclick = () => {
+          if (showMade) setText(item.text);
+          else showResult(item.text, encode(item.text)?.toDataURL({ scale: 12, pad: quietZone, off: [255, 255, 255, 255] }) ?? '');
+          (showMade ? form : result).scrollIntoView({ block: 'nearest' });
+        };
+        entry.className = 'entry';
+        entry.textContent = item.text;
+        time.className = 'time';
+        time.textContent = item.time;
+        button.append(entry, time);
+        li.append(button);
+        historyList.append(li);
+      }
+    }
+
+    function loadReader() {
+      reader ??= new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = 'js/zxing-wasm/reader.js';
+        script.onload = resolve;
+        script.onerror = reject;
+        document.head.append(script);
+      }).then(async () => {
+        // Without this override the library downloads its WASM file from a CDN.
+        const locateFile = (name) => `js/zxing-wasm/${name}`;
+        await ZXingWASM.prepareZXingModule({ overrides: { locateFile }, fireImmediately: true });
+        return ZXingWASM;
+      }).catch((error) => {
+        reader = null;
+        throw error;
+      });
+      return reader;
+    }
+
+    const sayReaderFailed = () => say('Could not load the code reader. Check your connection and try again.', true);
+
+    async function decodeCanvas() {
+      const { readBarcodes } = await loadReader();
+      const codes = await readBarcodes(ctx.getImageData(0, 0, canvas.width, canvas.height), { formats: ['QRCode'], textMode: 'Plain' });
+      return codes.map(({ text, position: { topLeft, topRight, bottomRight, bottomLeft } }) => (
+        { text: text.trim(), points: [topLeft, topRight, bottomRight, bottomLeft] }
+      ));
+    }
+
+    async function scanImage(img) {
+      cropImage.removeAttribute('src');
+      setResult('');
+      stopCamera();
+      const id = scanId;
+      say('Looking for QR codes...');
+      try {
+        await loadReader();
+      } catch {
+        if (id === scanId) sayReaderFailed();
+        return;
+      }
+
+      const { naturalWidth, naturalHeight } = img;
+      const maxScale = maxImageSide / Math.max(naturalWidth, naturalHeight);
+      let codes = [];
+      // Enlarging helps with codes that are only a few pixels per module, so retry that way if the first pass finds nothing.
+      for (const scale of new Set([Math.min(1, maxScale), Math.min(2, maxScale)])) {
+        if (id !== scanId) return;
+        canvas.width = Math.max(1, Math.round(naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(naturalHeight * scale));
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        codes = await decodeCanvas();
+        if (codes.length) break;
+      }
+      if (id !== scanId) return;
+      if (!codes.length) return say('No QR code found in this image. If the code is small, take a closer photo.', true);
+
+      const side = Math.max(canvas.width, canvas.height);
+      const toPercent = (value, length) => ((side - length) / 2 + value) / side * 100;
+      for (const { text, points } of codes) {
+        if (text) found.set(text, points.map(({ x, y }) => [toPercent(x, canvas.width), toPercent(y, canvas.height)]));
+      }
+      if (!found.size) return say('This QR code is empty.', true);
+      showFound(squareFrame(canvas, canvas.width, canvas.height, side));
+    }
+
+    async function readCameraCodes() {
+      if (detector) {
+        try {
+          const codes = await detector.detect(canvas);
+          return codes.map(({ rawValue, cornerPoints }) => ({ text: rawValue.trim(), points: cornerPoints }));
+        } catch {
+          detector = null;
+        }
+      }
+      return decodeCanvas();
+    }
+
+    async function scanCamera() {
+      const activeStream = stream;
+      if (!activeStream) return;
+      if (video.videoWidth) {
+        // The preview shows only the centered square of the frame, so scan only that part.
+        const side = Math.min(video.videoWidth, video.videoHeight);
+        const span = zoomPass ? side / 2 : side;
+        const offset = (side - span) / 2;
+        const size = Math.round(Math.min(1080, zoomPass ? span * 2 : span));
+        zoomPass = !zoomPass;
+        canvas.width = canvas.height = size;
+        ctx.drawImage(video, (video.videoWidth - side) / 2 + offset, (video.videoHeight - side) / 2 + offset, span, span, 0, 0, size, size);
+        let codes;
+        try {
+          codes = await readCameraCodes();
+        } catch {
+          if (stream !== activeStream) return;
+          stopCamera();
+          return sayReaderFailed();
+        }
+        if (stream !== activeStream) return;
+        const toPercent = (value) => (offset + value * span / size) / side * 100;
+        for (const { text, points } of codes) {
+          if (text) found.set(text, points.map(({ x, y }) => [toPercent(x), toPercent(y)]));
+        }
+        if (found.size) {
+          foundAt ||= performance.now();
+          drawOutlines();
+          if (performance.now() - foundAt >= settleMs) {
+            showFound(squareFrame(video, video.videoWidth, video.videoHeight, side));
+            cameraButton.textContent = 'Scan again';
+            return;
+          }
+        }
+      }
+      cameraFrame = requestAnimationFrame(scanCamera);
+    }
+
+    function drawOutlines(numbered = false) {
+      outlines.innerHTML = [...found.values()].map((outline, index) => {
+        const [x, y] = outline[0];
+        const badge = numbered ? `<circle cx="${x}" cy="${y}" r="3.2"/><text x="${x}" y="${y}">${index + 1}</text>` : '';
+        return `<g data-index="${index}"><polygon class="halo" points="${outline.join(' ')}"/><polygon points="${outline.join(' ')}"/>${badge}</g>`;
+      }).join('');
+    }
+
+    // Centers the source in a square: a side shorter than the source crops it, a longer one adds white bars.
+    function squareFrame(source, width, height, side) {
+      const frame = document.createElement('canvas');
+      const size = Math.min(side, 1600);
+      const scale = size / side;
+      frame.width = frame.height = size;
+      const frameCtx = frame.getContext('2d');
+      frameCtx.fillStyle = '#fff';
+      frameCtx.fillRect(0, 0, size, size);
+      frameCtx.drawImage(source, (size - width * scale) / 2, (size - height * scale) / 2, width * scale, height * scale);
+      return frame;
+    }
+
+    function showFound(frame) {
+      const texts = [...found.keys()];
+      drawOutlines(texts.length > 1);
+      const frozenOutlines = outlines.innerHTML;
+      cropImage.src = frame.toDataURL('image/jpeg');
+      stopCamera();
+
+      outlines.innerHTML = frozenOutlines;
+      const pick = (picked) => {
+        [...outlines.children].forEach((group, index) => group.classList.toggle('picked', index === picked));
+        [...choices.children].forEach((button, index) => button.setAttribute('aria-pressed', index === picked));
+        setResult(texts[picked]);
+        save(texts[picked]);
+        result.scrollIntoView({ block: 'nearest' });
+      };
+      if (texts.length === 1) {
+        choices.replaceChildren();
+        pick(0);
+        return say('');
+      }
+      outlines.onclick = (event) => {
+        const group = event.target.closest('g');
+        if (group) pick(Number(group.dataset.index));
+      };
+      choices.replaceChildren(...texts.map((text, index) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn';
+        button.textContent = `${index + 1}. ${text}`;
+        button.setAttribute('aria-pressed', false);
+        button.onclick = () => pick(index);
+        return button;
+      }));
+      choices.hidden = false;
+      say(`Found ${texts.length} codes. Pick the one you want.`);
+    }
+
+    function clearFound() {
+      found.clear();
+      foundAt = 0;
+      outlines.innerHTML = '';
+      outlines.onclick = null;
+      choices.hidden = true;
+    }
+
+    function stopCamera() {
+      scanId++;
+      cancelAnimationFrame(cameraFrame);
+      if (stream) stream.getTracks().forEach((track) => track.stop());
+      stream = null;
+      clearFound();
+      cameraButton.textContent = 'Scan with camera';
+      showStage();
+    }
+
+    async function startCamera() {
+      if (!navigator.mediaDevices?.getUserMedia) return say('Camera scanning needs a supported browser on HTTPS or localhost.', true);
+      scanId++;
+      cameraButton.disabled = true;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
+          audio: false,
+        });
+        const activeStream = stream;
+        video.srcObject = stream;
+        await video.play();
+        clearFound();
+        setResult('');
+        cropImage.removeAttribute('src');
+        cameraButton.textContent = 'Stop camera';
+        const sayReady = () => { if (stream === activeStream) say('Point your camera at a QR code.'); };
+        if (detector) {
+          sayReady();
+        } else {
+          say('Loading the code reader...');
+          loadReader().then(sayReady, () => {});
+        }
+        showStage();
+        $('stage').scrollIntoView({ block: 'nearest' });
+        scanCamera();
+      } catch {
+        stopCamera();
+        say('Could not start the camera. Check that this site is allowed to use it.', true);
+      } finally {
+        cameraButton.disabled = false;
+      }
+    }
+
+    function loadFile(blob) {
+      openView('scan');
+      if (!blob || !blob.type.startsWith('image/')) return say('That file is not an image.', true);
+      const url = URL.createObjectURL(blob);
+      const img = new Image();
+      img.onload = () => scanImage(img).finally(() => URL.revokeObjectURL(url));
+      img.onerror = () => {
+        say('Could not read this image.', true);
+        URL.revokeObjectURL(url);
+      };
+      img.src = url;
+    }
+
+    function download(blob, name) {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+      save(currentText, true);
+    }
+
+    async function copyWith(button, write) {
+      const label = button.textContent;
+      if (label === 'Copied') return;
+      try {
+        await write();
+      } catch {
+        return say('Your browser blocked copying.', true);
+      }
+      button.textContent = 'Copied';
+      setTimeout(() => { button.textContent = label; }, 1500);
+    }
+
+    file.onchange = () => {
+      loadFile(file.files[0]);
+      file.value = '';
+    };
+
+    cameraButton.onclick = () => {
+      if (!stream) return startCamera();
+      stopCamera();
+      say('');
+    };
+
+    form.onsubmit = (event) => event.preventDefault();
+    form.oninput = update;
+    $('clearText').onclick = () => {
+      const kind = fields.kind.value;
+      form.reset();
+      fields.kind.value = kind;
+      update();
+    };
+    $('png').onclick = async () => download(await codePng(), 'qr-code.png');
+    $('svg').onclick = () => download(new Blob([codeSvg(currentCode)], { type: 'image/svg+xml' }), 'qr-code.svg');
+    $('copyImage').hidden = !window.ClipboardItem;
+    $('copyImage').onclick = () => copyWith($('copyImage'), async () => {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': codePng() })]);
+      save(currentText, true);
+    });
+
+    document.addEventListener('paste', (event) => {
+      const item = [...event.clipboardData.items].find((entry) => entry.type.startsWith('image/'));
+      if (item) loadFile(item.getAsFile());
+    });
+
+    $('pasteButton').onclick = async () => {
+      try {
+        const items = await navigator.clipboard.read();
+        for (const item of items) {
+          const type = item.types.find((entry) => entry.startsWith('image/'));
+          if (type) return loadFile(await item.getType(type));
+        }
+        say('The clipboard has no image.', true);
+      } catch {
+        say('Your browser blocked the clipboard button. Press Ctrl+V or Cmd+V instead.', true);
+      }
+    };
+
+    const hasFiles = (event) => event.dataTransfer.types.includes('Files');
+    document.addEventListener('dragover', (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      document.body.classList.add('dragging');
+    });
+    document.addEventListener('dragleave', (event) => {
+      if (!event.relatedTarget) document.body.classList.remove('dragging');
+    });
+    document.addEventListener('drop', (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      document.body.classList.remove('dragging');
+      loadFile(event.dataTransfer.files[0]);
+    });
+
+    $('copyResult').onclick = () => copyWith($('copyResult'), () => navigator.clipboard.writeText(scannedText));
+    $('editResult').onclick = () => {
+      openView('create');
+      setText(scannedText);
+      textInput.focus();
+    };
+    $('clear').onclick = () => {
+      writeHistory(readHistory().filter((item) => Boolean(item.made) !== (currentView === 'create')));
+      renderHistory();
+    };
+
+    window.onhashchange = showView;
+    window.onload = () => loadReader().catch(() => {});
+    showView();
+    update();
+  </script>
+</body>
+</html>
